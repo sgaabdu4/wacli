@@ -130,6 +130,19 @@ func delegateSend(ctx context.Context, flags *rootFlags, req sendDelegateRequest
 		return sendDelegateResponse{}, err
 	}
 	conn, err := delegate.Dial(ctx, storeDir)
+	liveGroupRead := req.Kind == groupsInfoKind || req.Kind == groupsInviteLinkKind || req.Kind == groupsRefreshKind
+	for err != nil && liveGroupRead && ctx.Err() == nil {
+		locked, _, probeErr := lock.Probe(storeDir)
+		if probeErr != nil || !locked {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return sendDelegateResponse{}, ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+		conn, err = delegate.Dial(ctx, storeDir)
+	}
 	if err != nil {
 		return sendDelegateResponse{}, fmt.Errorf("%w: %v", errSendDelegateUnavailable, err)
 	}
@@ -140,7 +153,7 @@ func delegateSend(ctx context.Context, flags *rootFlags, req sendDelegateRequest
 	if parentDeadline, ok := ctx.Deadline(); ok && parentDeadline.Before(deadline) {
 		deadline = parentDeadline
 	}
-	if req.Kind == mediaDownloadKind {
+	if req.Kind == mediaDownloadKind || liveGroupRead {
 		// DialContext alone does not cancel an established socket. Closing it
 		// wakes a blocked read and tells the owner to cancel this media request.
 		stopCancel := context.AfterFunc(ctx, func() { _ = conn.Close() })
