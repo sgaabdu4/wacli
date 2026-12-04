@@ -137,7 +137,7 @@ func sendFile(ctx context.Context, a interface {
 	msg := &waProto.Message{}
 	voiceMeta := voiceNoteMetadata{}
 	if opts.ptt {
-		voiceMeta = loadVoiceNoteMetadata(ctx, filePath)
+		voiceMeta = loadVoiceNoteMetadata(ctx, filePath, data)
 	}
 
 	switch mediaType {
@@ -536,11 +536,21 @@ func isOggOpusMIME(mimeType string) bool {
 	return mediaType == "audio/ogg" && strings.Contains(codecs, "opus")
 }
 
-func loadVoiceNoteMetadata(ctx context.Context, filePath string) voiceNoteMetadata {
-	return voiceNoteMetadata{
+func loadVoiceNoteMetadata(ctx context.Context, filePath string, data []byte) voiceNoteMetadata {
+	meta := voiceNoteMetadata{
 		seconds:  probeAudioSeconds(ctx, filePath),
 		waveform: probeAudioWaveform(ctx, filePath),
 	}
+	if meta.seconds == 0 || len(meta.waveform) != voiceWaveformSamples {
+		fallback := probeOggOpusMetadata(data)
+		if meta.seconds == 0 {
+			meta.seconds = fallback.seconds
+		}
+		if len(meta.waveform) != voiceWaveformSamples && len(fallback.waveform) == voiceWaveformSamples {
+			meta.waveform = fallback.waveform
+		}
+	}
+	return meta
 }
 
 func probeAudioSeconds(ctx context.Context, filePath string) uint32 {
